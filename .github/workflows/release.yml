@@ -5,6 +5,9 @@ on:
     types:
       - published # reacts to releases and prereleases, but not their drafts
 
+permissions:
+  contents: read
+
 jobs:
   build-and-release:
     runs-on: ubuntu-latest

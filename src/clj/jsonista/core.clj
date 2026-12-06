@@ -66,7 +66,8 @@
     PersistentHashMapDeserializer
     PersistentVectorDeserializer
     SymbolSerializer
-    RatioSerializer FunctionalKeywordSerializer)
+    RatioSerializer FunctionalKeywordSerializer
+    PrintStringKeySerializer)
    (com.fasterxml.jackson.core JsonGenerator$Feature JsonFactory JsonParser)
    (com.fasterxml.jackson.annotation JsonInclude$Include)
    (com.fasterxml.jackson.databind
@@ -77,7 +78,7 @@
    (java.net URL)
    (com.fasterxml.jackson.datatype.jsr310 JavaTimeModule)
    (java.util Iterator List Map Date)
-   (clojure.lang Delay Keyword Ratio Symbol)))
+   (clojure.lang Delay Keyword LazySeq Ratio Symbol)))
 
 (defn- clojure-module
   "Create a Jackson Databind module to support Clojure datastructures.
@@ -95,6 +96,7 @@
                            (DateSerializer. date-format)
                            (DateSerializer.)))
     (.addSerializer Delay (DelaySerializer.))
+    (.addKeySerializer LazySeq (PrintStringKeySerializer.))
     (as-> module
           (doseq [[type encoder] encoders]
             (cond

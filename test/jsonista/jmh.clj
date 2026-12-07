@@ -25,6 +25,12 @@
 
 (defn json-data [size] (slurp (str "dev-resources/json" size ".json")))
 (defn edn-data [size] (cheshire/parse-string (json-data size)))
+(defn edn-data-kw [size] (cheshire/parse-string (json-data size) true))
+
+;; A flat object with n distinct keys. With more than 1024 keys, every decode
+;; overflows KeywordKeyDeserializer's cache: the worst case for that cache.
+(defn json-distinct-keys [n]
+  (j/write-value-as-string (into {} (map (fn [i] [(str "key" i) i])) (range (Long/parseLong n)))))
 
 (defn encode-data-json [x] (json/write-str x))
 (defn decode-data-json [x] (json/read-str x))
@@ -42,6 +48,17 @@
 (let [mapper (ObjectMapper.)]
   (defn encode-jackson [x] (.writeValueAsString mapper x))
   (defn decode-jackson [x] (.readValue mapper ^String x ^Class Object)))
+
+;; keyword keys
+(defn encode-data-json-kw [x] (json/write-str x))
+(defn decode-data-json-kw [x] (json/read-str x :key-fn keyword))
+
+(defn encode-cheshire-kw [x] (cheshire/generate-string x))
+(defn decode-cheshire-kw [x] (cheshire/parse-string x true))
+
+(defn encode-jsonista-kw [x] (j/write-value-as-string x j/keyword-keys-object-mapper))
+(defn encode-jsonista-kw-bytes [x] (j/write-value-as-bytes x j/keyword-keys-object-mapper))
+(defn decode-jsonista-kw [x] (j/read-value x j/keyword-keys-object-mapper))
 
 (let [mapper (j/object-mapper
                {:modules [(jt/module

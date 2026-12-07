@@ -18,14 +18,16 @@
 #   JDK_PACKAGE   apt package for the JDK, default openjdk-21-jdk-headless
 #                 (the exact version installed is recorded in env.txt)
 #   REF           git ref to benchmark, default HEAD (uploaded with git archive,
-#                 so unpushed commits work; uncommitted changes are NOT included)
+#                 so unpushed commits work; uncommitted changes are NOT included).
+#                 Several space-separated refs are benchmarked one after another
+#                 on the same server, which makes their results comparable.
 #   JMH_OPTS      default '{:file "benchmarks.edn", :type :quick, :format :table}'
 #   MAX_WAIT_MIN  give up waiting after this many minutes, default 360
 #   KEEP_SERVER   set to 1 to leave the server running after the run (it keeps
 #                 costing money until you delete it)
 #
-# Results are written to bench-results/<timestamp>-<server type>/. Generate the
-# charts with:
+# Results are written to bench-results/<timestamp>-<server type>/, with one
+# subdirectory per commit when REF has several refs. Generate the charts with:
 #   python3 docs/benchmark_charts.py bench-results/<dir>/results.txt
 
 set -euo pipefail
@@ -44,10 +46,14 @@ LEIN_VERSION=2.12.0
 command -v hcloud >/dev/null || { echo "hcloud CLI not found" >&2; exit 1; }
 
 cd "$(git rev-parse --show-toplevel)"
-rev=$(git rev-parse --short "$REF")
-if [[ $REF == HEAD && -n $(git status --porcelain) ]]; then
-    echo "Note: uncommitted changes are not included; benchmarking commit $rev." >&2
+revs=()
+for r in $REF; do revs+=("$(git rev-parse --short "$r")"); done
+((${#revs[@]})) || { echo "REF is empty" >&2; exit 1; }
+if [[ " $REF " == *" HEAD "* && -n $(git status --porcelain) ]]; then
+    echo "Note: uncommitted changes are not included in HEAD." >&2
 fi
+# Each commit's files go to <dir>/<commit>/, or directly to <dir>/ when there is one.
+subdir() { if ((${#revs[@]} > 1)); then echo "/$1"; fi; }
 
 stamp=$(date +%Y%m%d-%H%M%S)
 name="jsonista-bench-$stamp"
@@ -105,19 +111,27 @@ cat > "$tmp/run.sh" <<EOF
 #!/bin/bash
 as_bench() { runuser -u bench -- env HOME=/home/bench "\$@"; }
 mkdir -p /root/results
-cd /home/bench/jsonista
 # Keep background package updates from disturbing the measurements.
 systemctl stop unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer 2>/dev/null
-{ echo "commit: $rev"; echo "server type: $SERVER_TYPE ($LOCATION)"; echo
+{ echo "commits: ${revs[*]}"; echo "server type: $SERVER_TYPE ($LOCATION)"; echo
   lscpu; echo; free -g; echo; java -version 2>&1; as_bench lein version; uname -a
   echo "benchmarks run as: \$(as_bench id)"; } > /root/results/env.txt
 # Fetch dependencies before measuring anything.
-as_bench lein deps > /root/results/deps.log 2>&1
+for rev in ${revs[*]}; do
+  (cd /home/bench/jsonista-\$rev && as_bench lein deps) >> /root/results/deps.log 2>&1
+done
 vmstat -t 30 > /root/results/vmstat.txt &
 vmstat_pid=\$!
 uptime > /root/results/uptime-before.txt
-as_bench lein jmh $(printf '%q' "$JMH_OPTS") > /root/results/jmh-raw.txt 2> /root/results/jmh-err.txt
-echo \$? > /root/results/exit-code.tmp
+status=0
+for rev in ${revs[*]}; do
+  dir=/root/results$(subdir '$rev')
+  mkdir -p \$dir
+  echo "\$(date +%H:%M) \$rev" >> /root/results/timeline.txt
+  cd /home/bench/jsonista-\$rev
+  as_bench lein jmh $(printf '%q' "$JMH_OPTS") > \$dir/jmh-raw.txt 2> \$dir/jmh-err.txt || status=\$?
+done
+echo \$status > /root/results/exit-code.tmp
 uptime > /root/results/uptime-after.txt
 kill \$vmstat_pid
 mv /root/results/exit-code.tmp /root/results/exit-code
@@ -147,9 +161,11 @@ ssh "${ssh_opts[@]}" "$host" cloud-init status --wait >/dev/null \
     || { echo "cloud-init failed:" >&2
          ssh "${ssh_opts[@]}" "$host" tail -50 /var/log/cloud-init-output.log >&2; exit 1; }
 
-echo "Uploading $rev..."
-git archive --format=tar "$REF" | ssh "${ssh_opts[@]}" "$host" \
-    'mkdir -p /home/bench/jsonista && tar -x -C /home/bench/jsonista && chown -R bench:bench /home/bench/jsonista'
+for rev in "${revs[@]}"; do
+    echo "Uploading $rev..."
+    git archive --format=tar "$rev" | ssh "${ssh_opts[@]}" "$host" \
+        "mkdir -p /home/bench/jsonista-$rev && tar -x -C /home/bench/jsonista-$rev && chown -R bench:bench /home/bench/jsonista-$rev"
+done
 scp -q "${ssh_opts[@]}" "$tmp/run.sh" "$host:/root/run.sh"
 ssh "${ssh_opts[@]}" "$host" 'nohup bash /root/run.sh > /root/run.log 2>&1 < /dev/null &'
 
@@ -164,7 +180,7 @@ until ssh "${ssh_opts[@]}" "$host" test -f /root/results/exit-code 2>/dev/null; 
     fi
     sleep 60
     progress=$(ssh "${ssh_opts[@]}" "$host" \
-        "grep -o '{:% [^}]*}' /root/results/jmh-raw.txt 2>/dev/null | tail -1" 2>/dev/null || true)
+        "cd /root/results; echo \$(tail -1 timeline.txt) \$(grep -ho '{:% [^}]*}' \$(ls -t jmh-raw.txt */jmh-raw.txt | head -1) | tail -1) 2>/dev/null" 2>/dev/null || true)
     echo "  $(date +%H:%M) ${progress:-starting}"
 done
 
@@ -174,13 +190,17 @@ scp -q "${ssh_opts[@]}" "$host:/root/run.log" "$out/"
 
 exit_code=$(cat "$out/exit-code")
 if [[ $exit_code != 0 ]]; then
-    echo "lein jmh failed with exit code $exit_code, see $out/jmh-err.txt" >&2
+    echo "lein jmh failed with exit code $exit_code, see jmh-err.txt in $out" >&2
     exit 1
 fi
 
-# JMH's progress output uses carriage returns; turn them into newlines before cleaning up.
-tr '\r' '\n' < "$out/jmh-raw.txt" | sed 's/{:% [^}]*}//g; s/ *$//' | grep -v '^$' > "$out/results.txt"
-rows=$(grep -c '^jsonista\.jmh/' "$out/results.txt" || true)
+results=()
+for rev in "${revs[@]}"; do
+    dir="$out$(subdir "$rev")"
+    # JMH's progress output uses carriage returns; turn them into newlines before cleaning up.
+    tr '\r' '\n' < "$dir/jmh-raw.txt" | sed 's/{:% [^}]*}//g; s/ *$//' | grep -v '^$' > "$dir/results.txt"
+    results+=("$dir/results.txt")
+done
 
 # vmstat's "st" column is CPU steal: anything above 0 means the host took CPU time away.
 steal=$(awk '!c { for (i = 1; i <= NF; i++) if ($i == "st") c = i; next }
@@ -188,7 +208,9 @@ steal=$(awk '!c { for (i = 1; i <= NF; i++) if ($i == "st") c = i; next }
              END { if (n) printf "avg %.1f%%, max %d%% over %d samples", s/n, m, n }' "$out/vmstat.txt")
 
 echo
-echo "Done: $rows benchmark rows in $out/results.txt"
+for f in "${results[@]}"; do
+    echo "Done: $(grep -c '^jsonista\.jmh/' "$f" || true) benchmark rows in $f"
+done
 echo "Server:      $SERVER_TYPE ($LOCATION)"
 echo "CPU:         $(sed -n 's/^Model name: *//p' "$out/env.txt" | head -1), $(sed -n 's/^CPU(s): *//p' "$out/env.txt" | head -1) vCPUs"
 echo "JDK:         $(grep -m1 -E '^(openjdk|java) version' "$out/env.txt")"
@@ -197,4 +219,4 @@ echo "Load after:  $(cat "$out/uptime-after.txt")"
 echo "CPU steal:   ${steal:-no vmstat samples}"
 echo
 echo "Generate charts with:"
-echo "  python3 docs/benchmark_charts.py $out/results.txt"
+for f in "${results[@]}"; do echo "  python3 docs/benchmark_charts.py $f"; done

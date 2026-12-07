@@ -1,5 +1,6 @@
 ## Unreleased
 
+* New `read-root-values`: like `read-values`, but reads the values at the root level, so `[1, 2] [3, 4]` gives `[1 2]` and `[3 4]`. `read-values` iterates over the elements of the first value when it is an array, which suits a big top-level array but drops the rest of JSON Lines that start with an array. [#88](https://github.com/metosin/jsonista/issues/88)
 * A `JavaTimeModule` in `:modules` now replaces the default one, so it can be configured. Document `:date-format` with milliseconds. [#43](https://github.com/metosin/jsonista/issues/43)
 * Updated deps:
 ```

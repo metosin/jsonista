@@ -14,3 +14,4 @@ pom.xml*
 .clj-kondo/.cache
 .cpcache
 .lsp
+/bench-results/

@@ -12,15 +12,13 @@
 ;; run with lein jmh '{:file "benchmarks.edn", :type :quick, :format :table}'
 ;; perf measured with the following setup:
 ;;
-;; Model Name:            MacBook Pro
-;; Model Identifier:      MacBookPro11,3
-;; Processor Name:        Intel Core i7
-;; Processor Speed:       2,5 GHz
-;; Number of Processors:  1
-;; Total Number of Cores: 4
-;; L2 Cache (per Core):   256 KB
-;; L3 Cache:              6 MB
-;; Memory:                16 GB
+;; Server:  Hetzner Cloud ccx23 (hel1), 4 dedicated vCPUs (2 cores / 4 threads)
+;; CPU:     AMD EPYC Milan, 32 MiB L3
+;; Memory:  16 GB
+;; JVM:     OpenJDK 21.0.13, Ubuntu 24.04
+;;
+;; re-run on Hetzner: scripts/benchmark-hetzner.sh
+;; charts: python3 docs/benchmark_charts.py <table output file>
 ;;
 
 (defn json-data [size] (slurp (str "dev-resources/json" size ".json")))

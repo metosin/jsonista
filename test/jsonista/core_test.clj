@@ -505,3 +505,20 @@
   (let [json-object (fn [n] (str "{" (str/join "," (map #(str "\"k" % "\":" %) (range n))) "}"))]
     (is (= [PersistentArrayMap PersistentArrayMap PersistentArrayMap PersistentHashMap]
            (map #(class (j/read-value (json-object %))) [0 7 8 9])))))
+
+(deftest keyword-key-decoding-test
+  (testing "repeated keys decode to the identical keyword"
+    (let [a (j/read-value "{\"foo\":1}" j/keyword-keys-object-mapper)
+          b (j/read-value "{\"foo\":2}" j/keyword-keys-object-mapper)]
+      (is (identical? (-> a keys first) (-> b keys first)))
+      (is (identical? :foo (-> a keys first)))))
+  (testing "slashes give namespaced keywords"
+    (is (= {:a/b 1} (j/read-value "{\"a/b\":1}" j/keyword-keys-object-mapper)))
+    (is (= "a" (namespace (-> (j/read-value "{\"a/b\":1}" j/keyword-keys-object-mapper) keys first)))))
+  (testing "many distinct keys (cache overflow) still decode correctly"
+    (let [mapper (j/object-mapper {:decode-key-fn true})
+          data (into {} (map (fn [i] [(keyword (str "key" i)) i])) (range 3000))
+          json (j/write-value-as-string data)]
+      (is (= data (j/read-value json mapper)))
+      (is (= data (j/read-value json mapper)))
+      (is (identical? :key42 (-> (j/read-value "{\"key42\":1}" mapper) keys first))))))

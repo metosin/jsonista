@@ -67,10 +67,10 @@
     PersistentVectorDeserializer
     SymbolSerializer
     RatioSerializer FunctionalKeywordSerializer)
-   (com.fasterxml.jackson.core JsonGenerator$Feature JsonFactory)
+   (com.fasterxml.jackson.core JsonGenerator$Feature JsonFactory JsonParser)
    (com.fasterxml.jackson.annotation JsonInclude$Include)
    (com.fasterxml.jackson.databind
-    JsonSerializer ObjectMapper SequenceWriter
+    JsonSerializer ObjectMapper ObjectReader SequenceWriter
     SerializationFeature DeserializationFeature Module)
    (com.fasterxml.jackson.databind.module SimpleModule)
    (java.io InputStream Writer File OutputStream DataOutput Reader)
@@ -270,6 +270,37 @@
   (-read-values [this ^ObjectMapper mapper]
     (.readValues (.readerFor mapper ^Class Object) this)))
 
+(defprotocol CreateParser
+  (-create-parser [this reader]))
+
+(extend-protocol CreateParser
+
+  ;; `byte/1` style array class symbols need Clojure 1.12
+  #_{:clj-kondo/ignore [:syntax :unresolved-protocol-method]}
+  (Class/forName "[B")
+  (-create-parser [this ^ObjectReader reader]
+    (.createParser reader ^bytes this))
+
+  File
+  (-create-parser [this ^ObjectReader reader]
+    (.createParser reader this))
+
+  URL
+  (-create-parser [this ^ObjectReader reader]
+    (.createParser reader this))
+
+  String
+  (-create-parser [this ^ObjectReader reader]
+    (.createParser reader this))
+
+  Reader
+  (-create-parser [this ^ObjectReader reader]
+    (.createParser reader this))
+
+  InputStream
+  (-create-parser [this ^ObjectReader reader]
+    (.createParser reader this)))
+
 (defprotocol WriteValue
   (-write-value [this value mapper]))
 
@@ -410,19 +441,23 @@
    (-write-value to object mapper)))
 
 (defn- wrap-values
-  [^Iterator iterator]
+  "Closes `parser`, if given, when the values run out."
+  [^Iterator iterator ^JsonParser parser]
   (when iterator
     (reify
       Iterable
-      (iterator [_] iterator)
+      (iterator [this] this)
       Iterator
-      (hasNext [_] (.hasNext iterator))
+      (hasNext [_]
+        (or (.hasNext iterator)
+            (do (when parser (.close parser))
+                false)))
       (next [_] (.next iterator))
       (remove [_] (.remove iterator))
       clojure.lang.IReduceInit
-      (reduce [_ f val]
+      (reduce [this f val]
         (loop [ret val]
-          (if (.hasNext iterator)
+          (if (.hasNext ^Iterator this)
             (let [ret (f ret (.next iterator))]
               (if (reduced? ret)
                 @ret
@@ -435,6 +470,11 @@
   from anything that satisfies [[ReadValue]] protocol.
   By default, File, URL, String, Reader and InputStream are supported.
 
+  If the first value is a top-level array, iterates over its elements
+  instead (one big array, see docs/streaming.md). For input whose
+  values can be arrays, e.g. JSON Lines like `[1, 2] [3, 4]`, use
+  [[read-root-values]].
+
   The returned object is an Iterable, Iterator and IReduceInit.
   It can be reduced on via [[reduce]] and turned into a lazy sequence
   via [[iterator-seq]].
@@ -444,9 +484,35 @@
 
   Throws IOException."
   ([object]
-   (wrap-values (-read-values object default-object-mapper)))
+   (wrap-values (-read-values object default-object-mapper) nil))
   ([object ^ObjectMapper mapper]
-   (wrap-values (-read-values object mapper))))
+   (wrap-values (-read-values object mapper) nil)))
+
+(defn read-root-values
+  "Like [[read-values]], but reads the values at the root level, e.g.
+  JSON Lines where the values can be arrays: `[1, 2] [3, 4]` gives
+  `[1 2]` and `[3 4]`. A top-level array is read as one value,
+  [[read-values]] would iterate over its elements instead.
+
+  By default, byte arrays, File, URL, String, Reader and InputStream are
+  supported. Other types can be supported by extending the
+  [[CreateParser]] protocol.
+
+  To configure, pass in an ObjectMapper created with [[object-mapper]],
+  see [[object-mapper]] docstring for the available options.
+
+  Throws IOException."
+  ([object]
+   (read-root-values object default-object-mapper))
+  ([object ^ObjectMapper mapper]
+   (when (some? object)
+     (let [reader (.readerFor mapper ^Class Object)
+           ^JsonParser parser (-create-parser object reader)]
+       ;; Passing a parser, instead of the source, keeps Jackson from
+       ;; stepping into a top-level array:
+       ;; https://github.com/FasterXML/jackson-databind/issues/3228
+       ;; The iterator doesn't close a parser it was given.
+       (wrap-values (.readValues reader parser) parser)))))
 
 (defn write-values
   "Encodes a sequence of values as JSON, separating values with a line return.

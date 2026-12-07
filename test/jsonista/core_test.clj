@@ -379,6 +379,94 @@
         xf (map #(update % "ok" inc))]
     (is (= (into [] xf original) (into [] xf it)))))
 
+(deftest read-root-values-types
+  (let [input-string "[1, 2] [3, 4]\n{\"ok\":1} 5 \"s\" null"
+        expected [[1 2] [3 4] {"ok" 1} 5 "s" nil]
+        file (tmp-file)]
+    (spit file input-string)
+
+    (testing "nil"
+      (is (= nil (j/read-root-values nil))))
+
+    (testing "byte-array"
+      (is (= expected (vec (j/read-root-values (.getBytes input-string "UTF-8")))))
+      (is (= expected (seq (j/read-root-values (.getBytes input-string "UTF-8"))))))
+
+    (testing "File"
+      (is (= expected (vec (j/read-root-values file))))
+      (is (= expected (seq (j/read-root-values file)))))
+
+    (testing "URL"
+      (is (= expected (vec (j/read-root-values (.toURL file)))))
+      (is (= expected (seq (j/read-root-values (.toURL file))))))
+
+    (testing "String"
+      (is (= expected (vec (j/read-root-values input-string))))
+      (is (= expected (seq (j/read-root-values input-string)))))
+
+    (testing "InputStream"
+      (is (= expected (vec (j/read-root-values (str->input-stream input-string)))))
+      (is (= expected (seq (j/read-root-values (str->input-stream input-string))))))
+
+    (testing "Reader"
+      (is (= expected (vec (j/read-root-values (InputStreamReader. (str->input-stream input-string))))))
+      (is (= expected (seq (j/read-root-values (InputStreamReader. (str->input-stream input-string)))))))
+    (.delete file)))
+
+(deftest read-root-values-test
+  (testing "several top-level arrays https://github.com/metosin/jsonista/issues/88"
+    (is (= [[0] [1]] (vec (j/read-root-values "[0]\n\r[1]"))))
+    (is (= [[1 2] [3 4]] (vec (j/read-root-values "[1,2][3,4]")))))
+  (testing "a single top-level array is one value"
+    (is (= [[1 2 3]] (vec (j/read-root-values "[1, 2, 3]")))))
+  (testing "write-values output reads back"
+    (let [original [[1 2] {"ok" 1} [] 3]
+          file (tmp-file)]
+      (j/write-values file original)
+      (is (= original (vec (j/read-root-values file))))
+      (.delete file)))
+  (testing "empty input"
+    (is (= [] (vec (j/read-root-values ""))))
+    (is (= [] (vec (j/read-root-values " \n ")))))
+  (testing "mapper options apply"
+    (is (= [{:a 1} [{:b 2}]] (vec (j/read-root-values "{\"a\":1} [{\"b\":2}]" +kw-mapper+)))))
+  (testing "iteration"
+    (let [^java.util.Iterator it (j/read-root-values "{\"ok\":1} [2]")]
+      (is (instance? Iterable it))
+      (is (.hasNext it))
+      (is (= {"ok" 1} (.next it)))
+      (is (.hasNext it))
+      (is (= [2] (.next it)))
+      (is (false? (.hasNext it)))
+      (is (false? (.hasNext it)))))
+  (testing "reduced"
+    (is (= [[1] [2]] (reduce (fn [acc x] (if (= [3] x) (reduced acc) (conj acc x)))
+                             []
+                             (j/read-root-values "[1] [2] [3] [4]"))))))
+
+(defn- closing-input-stream [closed? ^String s]
+  (proxy [java.io.FilterInputStream] [(str->input-stream s)]
+    (close []
+      (reset! closed? true)
+      (let [^java.io.InputStream this this]
+        (proxy-super close)))))
+
+(deftest read-root-values-closes-source-test
+  (testing "via reduce"
+    (let [closed? (atom false)]
+      (is (= [[1] [2]] (vec (j/read-root-values (closing-input-stream closed? "[1] [2]")))))
+      (is (true? @closed?))))
+  (testing "via seq"
+    (let [closed? (atom false)]
+      (is (= [[1] [2]] (doall (seq (j/read-root-values (closing-input-stream closed? "[1] [2]"))))))
+      (is (true? @closed?)))))
+
+(deftest read-values-top-level-array-test
+  (testing "read-values still iterates over the elements of a top-level array"
+    (is (= [1 2 3] (vec (j/read-values "[1, 2, 3]")))))
+  (testing "read-values reads the root-level values when the first one isn't an array"
+    (is (= [{"a" 1} [2] [3]] (vec (j/read-values "{\"a\":1} [2] [3]"))))))
+
 (deftest write-values-iterable
   (let [original [{"ok" 1} {"ok" 2}]
         xf (map #(update % "ok" inc))

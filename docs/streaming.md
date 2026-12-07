@@ -37,6 +37,16 @@ Alternatively, you can use Jackson's imperative API directly:
 (into [] (jsonista.core/read-values (io/input-stream "/tmp/foo.json")))
 ```
 
+If the first value is an array, `read-values` reads it as a top-level
+array (see below) and iterates over its elements. When the values can
+be arrays, use `jsonista.core/read-root-values`, which always reads the
+values at the root level:
+
+```clj
+(into [] (jsonista.core/read-root-values "[1, 2]\n[3, 4]"))
+;; => [[1 2] [3 4]]
+```
+
 ## Top-level array
 
 Instead of being separated on separate lines, sometimes you just want
@@ -50,6 +60,7 @@ Use `jsonista.core/write-values-as-array`, which works just like `jsonista.core/
 ### Reading
 
 Use `jsonista.core/read-values`, it autodetects the format.
+(`jsonista.core/read-root-values` reads a top-level array as one value.)
 
 ## An array inside an object
 

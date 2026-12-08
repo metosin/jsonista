@@ -22,6 +22,9 @@
 #                 Several space-separated refs are benchmarked one after another
 #                 on the same server, which makes their results comparable.
 #   JMH_OPTS      default '{:file "benchmarks.edn", :type :quick, :format :table}'
+#   BENCHMARKS_FILE  local file that replaces benchmarks.edn in every ref, e.g.
+#                 to run only some of the benchmarks without committing that
+#                 to each ref
 #   MAX_WAIT_MIN  give up waiting after this many minutes, default 360
 #   KEEP_SERVER   set to 1 to leave the server running after the run (it keeps
 #                 costing money until you delete it)
@@ -39,11 +42,18 @@ IMAGE=${IMAGE:-ubuntu-24.04}
 JDK_PACKAGE=${JDK_PACKAGE:-openjdk-21-jdk-headless}
 REF=${REF:-HEAD}
 JMH_OPTS=${JMH_OPTS:-'{:file "benchmarks.edn", :type :quick, :format :table}'}
+BENCHMARKS_FILE=${BENCHMARKS_FILE:-}
 MAX_WAIT_MIN=${MAX_WAIT_MIN:-360}
 KEEP_SERVER=${KEEP_SERVER:-0}
 LEIN_VERSION=2.12.0
 
 command -v hcloud >/dev/null || { echo "hcloud CLI not found" >&2; exit 1; }
+
+if [[ -n $BENCHMARKS_FILE ]]; then
+    [[ -f $BENCHMARKS_FILE ]] || { echo "BENCHMARKS_FILE $BENCHMARKS_FILE not found" >&2; exit 1; }
+    # Resolve before changing directory, so a relative path works.
+    BENCHMARKS_FILE=$(realpath "$BENCHMARKS_FILE")
+fi
 
 cd "$(git rev-parse --show-toplevel)"
 revs=()
@@ -164,7 +174,11 @@ ssh "${ssh_opts[@]}" "$host" cloud-init status --wait >/dev/null \
 for rev in "${revs[@]}"; do
     echo "Uploading $rev..."
     git archive --format=tar "$rev" | ssh "${ssh_opts[@]}" "$host" \
-        "mkdir -p /home/bench/jsonista-$rev && tar -x -C /home/bench/jsonista-$rev && chown -R bench:bench /home/bench/jsonista-$rev"
+        "mkdir -p /home/bench/jsonista-$rev && tar -x -C /home/bench/jsonista-$rev"
+    if [[ -n $BENCHMARKS_FILE ]]; then
+        ssh "${ssh_opts[@]}" "$host" "cat > /home/bench/jsonista-$rev/benchmarks.edn" < "$BENCHMARKS_FILE"
+    fi
+    ssh "${ssh_opts[@]}" "$host" "chown -R bench:bench /home/bench/jsonista-$rev"
 done
 scp -q "${ssh_opts[@]}" "$tmp/run.sh" "$host:/root/run.sh"
 ssh "${ssh_opts[@]}" "$host" 'nohup bash /root/run.sh > /root/run.log 2>&1 < /dev/null &'
@@ -187,6 +201,7 @@ done
 mkdir -p "$out"
 scp -q -r "${ssh_opts[@]}" "$host:/root/results/." "$out/"
 scp -q "${ssh_opts[@]}" "$host:/root/run.log" "$out/"
+if [[ -n $BENCHMARKS_FILE ]]; then cp "$BENCHMARKS_FILE" "$out/benchmarks.edn"; fi
 
 exit_code=$(cat "$out/exit-code")
 if [[ $exit_code != 0 ]]; then

@@ -505,3 +505,17 @@
   (let [json-object (fn [n] (str "{" (str/join "," (map #(str "\"k" % "\":" %) (range n))) "}"))]
     (is (= [PersistentArrayMap PersistentArrayMap PersistentArrayMap PersistentHashMap]
            (map #(class (j/read-value (json-object %))) [0 7 8 9])))))
+
+(deftest duplicate-keys-test
+  (testing "the last value wins"
+    (is (= {"a" 2} (j/read-value "{\"a\":1,\"a\":2}")))
+    (is (= {:a 2} (j/read-value "{\"a\":1,\"a\":2}" j/keyword-keys-object-mapper))))
+  (testing "in the array-map phase, at the phase boundary and in the hash-map phase"
+    (let [keys-and-values (fn [ks] (str "{" (str/join "," (map-indexed #(str "\"" %2 "\":" %1) ks)) "}"))
+          expected (fn [ks] (reduce (fn [m [i k]] (assoc m k i)) {} (map-indexed vector ks)))]
+      (doseq [ks [["a" "b" "a"]
+                  ["k0" "k1" "k2" "k3" "k4" "k5" "k6" "k7" "k0"]
+                  ["k0" "k1" "k2" "k3" "k4" "k5" "k6" "k7" "k8" "k0"]
+                  ["k0" "k1" "k2" "k3" "k4" "k5" "k6" "k7" "k8" "k9" "k8"]]]
+        (is (= (expected ks) (j/read-value (keys-and-values ks))) (pr-str ks))))))
+

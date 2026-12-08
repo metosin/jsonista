@@ -5,7 +5,6 @@ import clojure.lang.PersistentArrayMap;
 import clojure.lang.PersistentHashMap;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.deser.ContextualDeserializer;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
@@ -48,17 +47,19 @@ public class PersistentHashMapDeserializer extends StdDeserializer<Map<String, O
     Object[] entries = new Object[16];
     int size = 0;
     while (size < 8) {
-      if (p.nextToken() == JsonToken.END_OBJECT) {
+      String name = p.nextFieldName();
+      if (name == null) {
         return (Map<String, Object>) PersistentArrayMap.createAsIfByAssoc(Arrays.copyOf(entries, size * 2));
       }
-      Object key = _keyDeserializer.deserializeKey(p.getCurrentName(), ctxt);
+      Object key = _keyDeserializer.deserializeKey(name, ctxt);
       p.nextToken();
       Object value = _valueDeserializer.deserialize(p, ctxt);
       entries[size * 2] = key;
       entries[size * 2 + 1] = value;
       size++;
     }
-    if (p.nextToken() == JsonToken.END_OBJECT) {
+    String name = p.nextFieldName();
+    if (name == null) {
       return (Map<String, Object>) PersistentArrayMap.createAsIfByAssoc(entries);
     }
 
@@ -68,11 +69,11 @@ public class PersistentHashMapDeserializer extends StdDeserializer<Map<String, O
       t = t.assoc(entries[i], entries[i + 1]);
     }
     do {
-      Object key = _keyDeserializer.deserializeKey(p.getCurrentName(), ctxt);
+      Object key = _keyDeserializer.deserializeKey(name, ctxt);
       p.nextToken();
       Object value = _valueDeserializer.deserialize(p, ctxt);
       t = t.assoc(key, value);
-    } while (p.nextToken() != JsonToken.END_OBJECT);
+    } while ((name = p.nextFieldName()) != null);
     return (Map<String, Object>) t.persistent();
   }
 }

@@ -154,7 +154,13 @@
   | Decoding options    |                                                                |
   | ------------------- | -------------------------------------------------------------- |
   | `:decode-key-fn`    | true to coerce keys to keywords, false to leave them as strings, or a function to provide custom coercion (default: false) |
-  | `:bigdecimals`      | true to decode doubles as BigDecimals (default: false) |"
+  | `:bigdecimals`      | true to decode doubles as BigDecimals (default: false) |
+
+  With `:decode-key-fn true`, each mapper caches the keywords it creates for
+  map keys. The cache is cleared whenever it reaches 1024 keys, so input with
+  many distinct keys (for example maps keyed by ids) keeps clearing it and
+  decodes about 20% slower than without the cache. For such input, use
+  `:decode-key-fn keyword`, which doesn't use the cache."
   (^ObjectMapper [] (object-mapper {}))
   (^ObjectMapper [options]
    (let [factory (:factory options)

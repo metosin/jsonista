@@ -1,3 +1,7 @@
+## Unreleased
+
+* Fix `reduce` without an init value on `read-values` and `read-root-values`, which threw `ClassCastException: ... cannot be cast to clojure.lang.IReduce` depending on the JVM and how it was started, e.g. on Java 8 and 21.
+
 ## 1.1.0 (2026-12-21)
 
 * New `read-root-values`: like `read-values`, but reads the values at the root level, so `[1, 2] [3, 4]` gives `[1 2]` and `[3 4]`. `read-values` iterates over the elements of the first value when it is an array, which suits a big top-level array but drops the rest of JSON Lines that start with an array. [#88](https://github.com/metosin/jsonista/issues/88)

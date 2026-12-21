@@ -456,7 +456,14 @@
                 false)))
       (next [_] (.next iterator))
       (remove [_] (.remove iterator))
-      clojure.lang.IReduceInit
+      ;; IReduce, not just IReduceInit: `reduce` without an init value
+      ;; would otherwise go through CollReduce, whose IReduceInit impl
+      ;; casts to IReduce when the JVM's class order picks it over Iterable.
+      clojure.lang.IReduce
+      (reduce [this f]
+        (if (.hasNext ^Iterator this)
+          (.reduce ^clojure.lang.IReduceInit this f (.next iterator))
+          (f)))
       (reduce [this f val]
         (loop [ret val]
           (if (.hasNext ^Iterator this)
@@ -477,9 +484,9 @@
   values can be arrays, e.g. JSON Lines like `[1, 2] [3, 4]`, use
   [[read-root-values]].
 
-  The returned object is an Iterable, Iterator and IReduceInit.
-  It can be reduced on via [[reduce]] and turned into a lazy sequence
-  via [[iterator-seq]].
+  The returned object is an Iterable, Iterator and IReduce (so also IReduceInit).
+  It can be reduced on via [[reduce]], with or without an init value,
+  and turned into a lazy sequence via [[iterator-seq]].
 
   To configure, pass in an ObjectMapper created with [[object-mapper]],
   see [[object-mapper]] docstring for the available options.

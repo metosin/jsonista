@@ -74,7 +74,7 @@
     JsonSerializer ObjectMapper ObjectReader SequenceWriter
     SerializationFeature DeserializationFeature Module)
    (com.fasterxml.jackson.databind.module SimpleModule)
-   (java.io InputStream Writer File OutputStream DataOutput Reader)
+   (java.io Closeable InputStream Writer File OutputStream DataOutput Reader)
    (java.net URL)
    (com.fasterxml.jackson.datatype.jsr310 JavaTimeModule)
    (java.util Iterator List Map Date)
@@ -442,8 +442,25 @@
   ([to object ^ObjectMapper mapper]
    (-write-value to object mapper)))
 
+(defn- close-values [^Iterator iterator ^JsonParser parser]
+  (when (instance? Closeable iterator)
+    (.close ^Closeable iterator))
+  (when parser (.close parser)))
+
+(defn- reduce-values [^Iterator iterator ^JsonParser parser f val]
+  (try
+    (loop [ret val]
+      (if (.hasNext iterator)
+        (let [ret (f ret (.next iterator))]
+          (if (reduced? ret)
+            @ret
+            (recur ret)))
+        ret))
+    (finally (close-values iterator parser))))
+
 (defn- wrap-values
-  "Closes `parser`, if given, when the values run out."
+  "Closes `iterator`, if it is Closeable, and `parser`, if given, when the
+  values run out, or when a reduce ends early via `reduced` or throws."
   [^Iterator iterator ^JsonParser parser]
   (when iterator
     (reify
@@ -452,19 +469,22 @@
       Iterator
       (hasNext [_]
         (or (.hasNext iterator)
-            (do (when parser (.close parser))
+            (do (close-values iterator parser)
                 false)))
       (next [_] (.next iterator))
       (remove [_] (.remove iterator))
-      clojure.lang.IReduceInit
-      (reduce [this f val]
-        (loop [ret val]
-          (if (.hasNext ^Iterator this)
-            (let [ret (f ret (.next iterator))]
-              (if (reduced? ret)
-                @ret
-                (recur ret)))
-            ret)))
+      ;; IReduce, not just IReduceInit: `reduce` without an init value
+      ;; would otherwise go through CollReduce, whose IReduceInit impl
+      ;; casts to IReduce when the JVM's class order picks it over Iterable.
+      clojure.lang.IReduce
+      (reduce [_ f]
+        (try
+          (if (.hasNext iterator)
+            (reduce-values iterator parser f (.next iterator))
+            (f))
+          (finally (close-values iterator parser))))
+      (reduce [_ f val]
+        (reduce-values iterator parser f val))
       clojure.lang.Sequential)))
 
 (defn read-values
@@ -477,9 +497,9 @@
   values can be arrays, e.g. JSON Lines like `[1, 2] [3, 4]`, use
   [[read-root-values]].
 
-  The returned object is an Iterable, Iterator and IReduceInit.
-  It can be reduced on via [[reduce]] and turned into a lazy sequence
-  via [[iterator-seq]].
+  The returned object is an Iterable, Iterator and IReduce (so also IReduceInit).
+  It can be reduced on via [[reduce]], with or without an init value,
+  and turned into a lazy sequence via [[iterator-seq]].
 
   To configure, pass in an ObjectMapper created with [[object-mapper]],
   see [[object-mapper]] docstring for the available options.

@@ -379,6 +379,20 @@
         xf (map #(update % "ok" inc))]
     (is (= (into [] xf original) (into [] xf it)))))
 
+(deftest reduce-without-init-test
+  (doseq [[label read-fn] [["read-values" j/read-values]
+                           ["read-root-values" j/read-root-values]]]
+    (testing label
+      ;; reduce/2 uses IReduce directly, so the result doesn't depend on
+      ;; which CollReduce impl the JVM picks
+      (is (instance? clojure.lang.IReduce (read-fn "1 2 3")))
+      (is (= 6 (reduce + (read-fn "1 2 3"))))
+      (is (= 1 (reduce + (read-fn "1"))))
+      (is (= 3 (reduce (fn [acc x] (if (= 3 x) (reduced acc) (+ acc x)))
+                       (read-fn "1 2 3 4"))))
+      (is (= [:none] (reduce (fn ([] [:none]) ([acc x] (conj acc x)))
+                             (read-fn "")))))))
+
 (deftest read-root-values-types
   (let [input-string "[1, 2] [3, 4]\n{\"ok\":1} 5 \"s\" null"
         expected [[1 2] [3 4] {"ok" 1} 5 "s" nil]
@@ -452,6 +466,10 @@
         (proxy-super close)))))
 
 (deftest read-root-values-closes-source-test
+  (testing "via reduce without init"
+    (let [closed? (atom false)]
+      (is (= 3 (reduce + (j/read-root-values (closing-input-stream closed? "1 2")))))
+      (is (true? @closed?))))
   (testing "via reduce"
     (let [closed? (atom false)]
       (is (= [[1] [2]] (vec (j/read-root-values (closing-input-stream closed? "[1] [2]")))))
@@ -460,6 +478,38 @@
     (let [closed? (atom false)]
       (is (= [[1] [2]] (doall (seq (j/read-root-values (closing-input-stream closed? "[1] [2]"))))))
       (is (true? @closed?)))))
+
+(deftest reduce-closes-source-early-test
+  (doseq [[label read-fn] [["read-values" j/read-values]
+                           ["read-root-values" j/read-root-values]]
+          :let [stop-at-2 (fn [acc x] (if (= 2 x) (reduced acc) (+ acc x)))
+                boom (fn [_ _] (throw (ex-info "boom" {})))]]
+    (testing label
+      (testing "reduced"
+        (let [closed? (atom false)]
+          (is (= 1 (reduce stop-at-2 0 (read-fn (closing-input-stream closed? "1 2 3")))))
+          (is (true? @closed?)))
+        (let [closed? (atom false)]
+          (is (= 1 (reduce stop-at-2 (read-fn (closing-input-stream closed? "1 2 3")))))
+          (is (true? @closed?))))
+      (testing "reducing fn throws"
+        (let [closed? (atom false)]
+          (is (thrown-with-msg? ExceptionInfo #"boom"
+                                (reduce boom 0 (read-fn (closing-input-stream closed? "1 2 3")))))
+          (is (true? @closed?)))
+        (let [closed? (atom false)]
+          (is (thrown-with-msg? ExceptionInfo #"boom"
+                                (reduce boom (read-fn (closing-input-stream closed? "1 2 3")))))
+          (is (true? @closed?))))
+      ;; Invalid before the end of input: at the end of input, Jackson
+      ;; closes the source itself.
+      (testing "invalid JSON"
+        (let [closed? (atom false)]
+          (is (thrown? Exception (reduce + 0 (read-fn (closing-input-stream closed? "1 ] 2 3")))))
+          (is (true? @closed?)))
+        (let [closed? (atom false)]
+          (is (thrown? Exception (reduce + (read-fn (closing-input-stream closed? "{] 2 3")))))
+          (is (true? @closed?)))))))
 
 (deftest read-values-top-level-array-test
   (testing "read-values still iterates over the elements of a top-level array"

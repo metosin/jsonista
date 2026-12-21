@@ -505,3 +505,14 @@
   (let [json-object (fn [n] (str "{" (str/join "," (map #(str "\"k" % "\":" %) (range n))) "}"))]
     (is (= [PersistentArrayMap PersistentArrayMap PersistentArrayMap PersistentHashMap]
            (map #(class (j/read-value (json-object %))) [0 7 8 9])))))
+
+(deftest seq-map-keys-test
+  (testing "lazy seq keys are printed like list keys"
+    (is (= "{\"(:key)\":\"value\"}" (j/write-value-as-string {'(:key) :value})))
+    (is (= "{\"(:key)\":\"value\"}" (j/write-value-as-string {(lazy-seq '(:key)) :value})))
+    (is (= "{\"(1 2)\":\"value\"}" (j/write-value-as-string {(map inc [0 1]) :value})))
+    (is (= "{\"()\":\"value\"}" (j/write-value-as-string {(lazy-seq nil) :value})))
+    (is (= "{\"((:a) \\\"b\\\")\":1}" (j/write-value-as-string {(lazy-seq [(lazy-seq [:a]) "b"]) 1}))))
+  (testing "with other key options"
+    (is (= "{\"(:key)\":\"value\"}" (j/write-value-as-string {(lazy-seq '(:key)) :value} (j/object-mapper {:encode-key-fn false}))))
+    (is (= "{\"(:key)\":\"value\"}" (j/write-value-as-string {(lazy-seq '(:key)) :value} (j/object-mapper {:encode-key-fn name}))))))

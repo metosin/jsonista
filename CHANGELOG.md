@@ -1,4 +1,4 @@
-## Unreleased
+## 1.1.1 (2026-12-21)
 
 * Fix `reduce` without an init value on `read-values` and `read-root-values`, which threw `ClassCastException: ... cannot be cast to clojure.lang.IReduce` depending on the JVM and how it was started, e.g. on Java 8 and 21.
 * `reduce` on `read-values` and `read-root-values` closes the source also when it stops early via `reduced` or throws, not only when the values run out. The values can't be iterated after that.

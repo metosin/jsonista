@@ -17,15 +17,15 @@
   :codox {:source-uri "http://github.com/metosin/jsonista/blob/master/{filepath}#L{line}"
           :output-path "doc"
           :metadata {:doc/format :markdown}}
-  :dependencies [[com.fasterxml.jackson.core/jackson-core "2.23.0"]
-                 [com.fasterxml.jackson.core/jackson-databind "2.23.0"]
-                 [com.fasterxml.jackson.datatype/jackson-datatype-jsr310 "2.23.0"]]
-  :profiles {:provided {:dependencies [[org.clojure/clojure "1.12.6"]]}
-             :dev {:dependencies [[org.clojure/clojure "1.12.6"]
+  :dependencies [[com.fasterxml.jackson.core/jackson-core "2.23.1"]
+                 [com.fasterxml.jackson.core/jackson-databind "2.23.1"]
+                 [com.fasterxml.jackson.datatype/jackson-datatype-jsr310 "2.23.1"]]
+  :profiles {:provided {:dependencies [[org.clojure/clojure "1.12.8"]]}
+             :dev {:dependencies [[org.clojure/clojure "1.12.8"]
                                   [jmh-clojure/jmh-clojure "0.4.1"]
-                                  [com.fasterxml.jackson.datatype/jackson-datatype-joda "2.23.0"]
+                                  [com.fasterxml.jackson.datatype/jackson-datatype-joda "2.23.1"]
                                   [cheshire "6.2.1"]
-                                  [com.taoensso/nippy "3.9.0"]
+                                  [com.taoensso/nippy "3.10.1"]
                                   [org.clojure/data.json "2.5.2"]
                                   [com.cognitect/transit-clj "1.2.372"]
                                   [org.msgpack/msgpack-core "0.9.12"]

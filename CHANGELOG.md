@@ -5,9 +5,9 @@
 * A `JavaTimeModule` in `:modules` now replaces the default one, so it can be configured. Document `:date-format` with milliseconds. [#43](https://github.com/metosin/jsonista/issues/43)
 * Updated deps:
 ```
-[com.fasterxml.jackson.core/jackson-core "2.23.0"] is available but we use "2.22.3"
-[com.fasterxml.jackson.core/jackson-databind "2.23.0"] is available but we use "2.22.3"
-[com.fasterxml.jackson.datatype/jackson-datatype-jsr310 "2.23.0"] is available but we use "2.22.3"
+[com.fasterxml.jackson.core/jackson-core "2.23.1"] is available but we use "2.22.3"
+[com.fasterxml.jackson.core/jackson-databind "2.23.1"] is available but we use "2.22.3"
+[com.fasterxml.jackson.datatype/jackson-datatype-jsr310 "2.23.1"] is available but we use "2.22.3"
 ```
 
 ## 1.0.2 (2026-10-07)

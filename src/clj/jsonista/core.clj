@@ -74,7 +74,7 @@
     JsonSerializer ObjectMapper ObjectReader SequenceWriter
     SerializationFeature DeserializationFeature Module)
    (com.fasterxml.jackson.databind.module SimpleModule)
-   (java.io InputStream Writer File OutputStream DataOutput Reader)
+   (java.io Closeable InputStream Writer File OutputStream DataOutput Reader)
    (java.net URL)
    (com.fasterxml.jackson.datatype.jsr310 JavaTimeModule)
    (java.util Iterator List Map Date)
@@ -442,8 +442,25 @@
   ([to object ^ObjectMapper mapper]
    (-write-value to object mapper)))
 
+(defn- close-values [^Iterator iterator ^JsonParser parser]
+  (when (instance? Closeable iterator)
+    (.close ^Closeable iterator))
+  (when parser (.close parser)))
+
+(defn- reduce-values [^Iterator iterator ^JsonParser parser f val]
+  (try
+    (loop [ret val]
+      (if (.hasNext iterator)
+        (let [ret (f ret (.next iterator))]
+          (if (reduced? ret)
+            @ret
+            (recur ret)))
+        ret))
+    (finally (close-values iterator parser))))
+
 (defn- wrap-values
-  "Closes `parser`, if given, when the values run out."
+  "Closes `iterator`, if it is Closeable, and `parser`, if given, when the
+  values run out, or when a reduce ends early via `reduced` or throws."
   [^Iterator iterator ^JsonParser parser]
   (when iterator
     (reify
@@ -452,7 +469,7 @@
       Iterator
       (hasNext [_]
         (or (.hasNext iterator)
-            (do (when parser (.close parser))
+            (do (close-values iterator parser)
                 false)))
       (next [_] (.next iterator))
       (remove [_] (.remove iterator))
@@ -460,18 +477,14 @@
       ;; would otherwise go through CollReduce, whose IReduceInit impl
       ;; casts to IReduce when the JVM's class order picks it over Iterable.
       clojure.lang.IReduce
-      (reduce [this f]
-        (if (.hasNext ^Iterator this)
-          (.reduce ^clojure.lang.IReduceInit this f (.next iterator))
-          (f)))
-      (reduce [this f val]
-        (loop [ret val]
-          (if (.hasNext ^Iterator this)
-            (let [ret (f ret (.next iterator))]
-              (if (reduced? ret)
-                @ret
-                (recur ret)))
-            ret)))
+      (reduce [_ f]
+        (try
+          (if (.hasNext iterator)
+            (reduce-values iterator parser f (.next iterator))
+            (f))
+          (finally (close-values iterator parser))))
+      (reduce [_ f val]
+        (reduce-values iterator parser f val))
       clojure.lang.Sequential)))
 
 (defn read-values

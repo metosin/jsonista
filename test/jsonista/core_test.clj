@@ -501,12 +501,14 @@
           (is (thrown-with-msg? ExceptionInfo #"boom"
                                 (reduce boom (read-fn (closing-input-stream closed? "1 2 3")))))
           (is (true? @closed?))))
+      ;; Invalid before the end of input: at the end of input, Jackson
+      ;; closes the source itself.
       (testing "invalid JSON"
         (let [closed? (atom false)]
-          (is (thrown? Exception (reduce + 0 (read-fn (closing-input-stream closed? "1 2 {")))))
+          (is (thrown? Exception (reduce + 0 (read-fn (closing-input-stream closed? "1 ] 2 3")))))
           (is (true? @closed?)))
         (let [closed? (atom false)]
-          (is (thrown? Exception (reduce + (read-fn (closing-input-stream closed? "{")))))
+          (is (thrown? Exception (reduce + (read-fn (closing-input-stream closed? "{] 2 3")))))
           (is (true? @closed?)))))))
 
 (deftest read-values-top-level-array-test

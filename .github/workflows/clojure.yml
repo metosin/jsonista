@@ -13,7 +13,7 @@ jobs:
   build-clj:
     strategy:
       matrix:
-        jdk: [17, 21, 25, 26]
+        jdk: [8, 17, 21, 25, 26]
 
     name: Clojure (Java ${{ matrix.jdk }})
 
@@ -39,7 +39,10 @@ jobs:
         # 2.13.x tags on the GitHub mirror have a stale bin/lein (2.12.1-SNAPSHOT)
         lein: 2.12.0
     - name: Run tests
-      run: lein do clean, all test, all check
+      env:
+        # Clojure 1.13 requires Java 17, so Java 8 runs the profiles without it.
+        PROFILES: ${{ matrix.jdk == 8 && 'all-release' || 'all' }}
+      run: lein do clean, $PROFILES test, $PROFILES check
 
   lint:
     name: clj-kondo

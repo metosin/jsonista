@@ -1,6 +1,7 @@
 ## Unreleased
 
 * Fix `reduce` without an init value on `read-values` and `read-root-values`, which threw `ClassCastException: ... cannot be cast to clojure.lang.IReduce` depending on the JVM and how it was started, e.g. on Java 8 and 21.
+* Test on Java 8 again (with Clojure 1.11 and 1.12).
 
 ## 1.1.0 (2026-12-21)
 

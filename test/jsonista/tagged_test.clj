@@ -34,3 +34,18 @@
 
     (testing "empty list"
       (is (= {"foo" []} (j/read-value (j/write-value-as-string {:foo []} mapper) mapper))))))
+
+(deftest encode-collection-pretty-test
+  (let [handlers {PersistentHashSet {:tag "!set"
+                                     :encode jt/encode-collection
+                                     :decode set}}
+        tagged-mapper (j/object-mapper {:pretty true
+                                        :modules [(jt/module {:handlers handlers})]})
+        plain-mapper (j/object-mapper {:pretty true})
+        data {:foo #{{:a 1}}}]
+    (testing "elements are indented at the depth of the collection when pretty printing"
+      (is (= (j/write-value-as-string {:foo ["!set" [{:a 1}]]} plain-mapper)
+             (j/write-value-as-string data tagged-mapper))))
+    (testing "pretty printed output can be decoded"
+      (is (= {"foo" #{{"a" 1}}}
+             (j/read-value (j/write-value-as-string data tagged-mapper) tagged-mapper))))))

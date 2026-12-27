@@ -18,9 +18,12 @@
   (.writeString gen (.toString (.sym x))))
 
 (defn encode-collection [es ^JsonGenerator gen]
-  (let [mapper ^ObjectMapper (.getCodec gen)]
+  ;; Write the elements with the generator, not as separate strings with
+  ;; writeRawValue, so that they get the right indentation when pretty printing.
+  ;; JsonGenerator/writeObject would flush the generator after every element.
+  (let [provider (.getSerializerProviderInstance ^ObjectMapper (.getCodec gen))]
     (.writeStartArray gen)
-    (doseq [e es] (.writeRawValue gen (.writeValueAsString mapper e)))
+    (doseq [e es] (.defaultSerializeValue provider e gen))
     (.writeEndArray gen)))
 
 (defn encode-str [^Object o ^JsonGenerator gen]
